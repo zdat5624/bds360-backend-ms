@@ -1,0 +1,24 @@
+# Git & IDE
+.git
+.github
+.vscode
+*.code-workspace
+
+# Secrets & local env (never bake into images)
+.env
+.env.*
+
+# Docker & docs
+docker
+docker-compose*.yml
+docker-compose*.txt
+**/*.md
+
+# Build outputs & local dependencies
+**/node_modules
+**/dist
+**/build
+**/.gradle
+**/bin
+**/obj
+**/coverage

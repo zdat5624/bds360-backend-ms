@@ -1,35 +1,32 @@
-version: '3.8'
-
 services:
   # ==========================================
-  # 1. DATABASE TẬP TRUNG
+  # 1. INFRASTRUCTURE (DATABASE & MESSAGE BROKER)
   # ==========================================
   mysql-db:
     image: mysql:8.0
     container_name: bds360_mysql
+    restart: unless-stopped
     env_file:
       - .env
     ports:
       - "3307:3306"
     volumes:
-      - ./_shared:/_shared
       - mysql_data:/var/lib/mysql
       - ./docker/mysql/init:/docker-entrypoint-initdb.d
     healthcheck:
-      test: ["CMD", "mysqladmin" ,"ping", "-h", "localhost", "-u", "root", "-p$$MYSQL_ROOT_PASSWORD"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p$$MYSQL_ROOT_PASSWORD"]
+      interval: 10s
       timeout: 10s
       retries: 10
       start_period: 20s
 
-  # ==========================================
-  # 🌟 MESSAGE BROKER
-  # ==========================================
   rabbitmq:
     image: rabbitmq:3-management
     container_name: bds360_rabbitmq
+    restart: unless-stopped
     ports:
-      - "5672:5672"   # Port giao tiếp mặc định (AMQP)
-      - "15672:15672" # Port trang quản lý UI (Web)
+      - "5672:5672"   # AMQP
+      - "15672:15672" # Management UI
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -39,42 +36,39 @@ services:
       retries: 5
 
   # ==========================================
-  # 2. NESTJS SERVICES (Node.js) - Hot Reload
+  # 2. NESTJS SERVICES (Node.js)
   # ==========================================
   media-service:
-    image: node:20-alpine
+    image: ${DOCKERHUB_USER:-zdat5624}/bds360-media-service:latest
+    build:
+      context: .
+      dockerfile: media-service/Dockerfile
     container_name: bds360_media
-    working_dir: /app
+    restart: unless-stopped
     ports:
       - "3001:3001"
     env_file:
       - .env
-    volumes:
-      - ./_shared:/_shared
-      - ./media-service:/app
-      - /app/node_modules
-    command: sh -c "npm install && npm run start:dev"
 
   notification-service:
-    image: node:20-alpine
+    image: ${DOCKERHUB_USER:-zdat5624}/bds360-notification-service:latest
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
     container_name: bds360_notification
-    working_dir: /app
+    restart: unless-stopped
     ports:
       - "3002:3002"
       - "9095:9095"
     env_file:
-      - .env # Nạp biến từ .env
-    volumes:
-      - ./_shared:/_shared
-      - ./notification-service:/app
-      - /app/node_modules
+      - .env
     environment:
       - DB_HOST=mysql-db
       - DB_PORT=3306
       - DB_USERNAME=root
       - DB_PASSWORD=${MYSQL_ROOT_PASSWORD}
-      - DB_DATABASE=${MYSQL_DATABASE_NOTIFICATION}
-    command: sh -c "npm install && npm run start:dev"
+      - DB_DATABASE=${MYSQL_DATABASE_NOTIFICATION:-bds360_notification_db}
+      - RABBITMQ_HOST=rabbitmq
     depends_on:
       mysql-db:
         condition: service_healthy
@@ -82,55 +76,48 @@ services:
         condition: service_healthy
 
   # ==========================================
-  # 3. .NET SERVICE (C#) - Hot Reload
+  # 3. .NET SERVICE (C#)
   # ==========================================
   statistic-service:
-    image: mcr.microsoft.com/dotnet/sdk:10.0
+    image: ${DOCKERHUB_USER:-zdat5624}/bds360-statistic-service:latest
+    build:
+      context: .
+      dockerfile: statistic-service/Dockerfile
     container_name: bds360_statistic
-    working_dir: /app
+    restart: unless-stopped
     ports:
       - "5001:5001"
     env_file:
-    - .env
-    volumes:
-      - ./_shared:/_shared
-      - ./statistic-service:/app
+      - .env
     environment:
-      - DOTNET_USE_POLLING_FILE_WATCHER=true
-      - ASPNETCORE_ENVIRONMENT=Development
-    command: dotnet watch run --urls "http://0.0.0.0:5001"
+      - IDENTITY_HOST=identity-service
+      - LISTING_HOST=listing-service
+      - PAYMENT_HOST=payment-service
+    depends_on:
+      - identity-service
+      - listing-service
+      - payment-service
 
   # ==========================================
-  # 4. SPRING BOOT SERVICES (Java) - Hot Reload
+  # 4. SPRING BOOT SERVICES (Java)
   # ==========================================
-  api-gateway:
-    image: eclipse-temurin:21-jdk-jammy
-    container_name: bds360_gateway
-    working_dir: /app
-    ports:
-      - "8080:8080"
-    volumes:
-      - ./_shared:/_shared
-      - ./api-gateway:/app
-      - gateway_cache:/root/.gradle
-    command: ./gradlew bootRun -t
-
   identity-service:
-    image: eclipse-temurin:21-jdk-jammy
+    image: ${DOCKERHUB_USER:-zdat5624}/bds360-identity-service:latest
+    build:
+      context: .
+      dockerfile: identity-service/Dockerfile
     container_name: bds360_identity
-    working_dir: /app
+    restart: unless-stopped
     ports:
       - "8081:8081"
-      - "8091:8091"
+      - "9091:9091"
     env_file:
       - .env
-    volumes:
-      - ./_shared:/_shared
-      - ./identity-service:/app
-      - identity_cache:/root/.gradle
     environment:
-      - DB_URL=jdbc:mysql://mysql-db:3306/${MYSQL_DATABASE_IDENTITY}?createDatabaseIfNotExist=true&serverTimezone=UTC
-    command: ./gradlew bootRun -t
+      - DB_URL=jdbc:mysql://mysql-db:3306/${MYSQL_DATABASE_IDENTITY:-bds360_identity_db}?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      - DB_USERNAME=root
+      - DB_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - RABBITMQ_HOST=rabbitmq
     depends_on:
       mysql-db:
         condition: service_healthy
@@ -138,21 +125,24 @@ services:
         condition: service_healthy
 
   listing-service:
-    image: eclipse-temurin:21-jdk-jammy
+    image: ${DOCKERHUB_USER:-zdat5624}/bds360-listing-service:latest
+    build:
+      context: .
+      dockerfile: listing-service/Dockerfile
     container_name: bds360_listing
-    working_dir: /app
+    restart: unless-stopped
     ports:
       - "8082:8082"
       - "9092:9092"
     env_file:
       - .env
-    volumes:
-      - ./_shared:/_shared
-      - ./listing-service:/app
-      - listing_cache:/root/.gradle
     environment:
-      - DB_URL=jdbc:mysql://mysql-db:3306/${MYSQL_DATABASE_LISTING}?createDatabaseIfNotExist=true&serverTimezone=UTC
-    command: ./gradlew bootRun -t
+      - DB_URL=jdbc:mysql://mysql-db:3306/${MYSQL_DATABASE_LISTING:-bds360_listing_db}?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      - DB_USERNAME=root
+      - DB_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - RABBITMQ_HOST=rabbitmq
+      - IDENTITY_HOST=identity-service
+      - PAYMENT_HOST=payment-service
     depends_on:
       mysql-db:
         condition: service_healthy
@@ -160,34 +150,51 @@ services:
         condition: service_healthy
 
   payment-service:
-    image: eclipse-temurin:21-jdk-jammy
+    image: ${DOCKERHUB_USER:-zdat5624}/bds360-payment-service:latest
+    build:
+      context: .
+      dockerfile: payment-service/Dockerfile
     container_name: bds360_payment
-    working_dir: /app
+    restart: unless-stopped
     ports:
       - "8083:8083"
       - "9093:9093"
     env_file:
       - .env
-    volumes:
-      - ./_shared:/_shared
-      - ./payment-service:/app
-      - payment_cache:/root/.gradle
     environment:
-      - DB_URL=jdbc:mysql://mysql-db:3306/${MYSQL_DATABASE_PAYMENT}?createDatabaseIfNotExist=true&serverTimezone=UTC
-    command: ./gradlew bootRun -t
+      - DB_URL=jdbc:mysql://mysql-db:3306/${MYSQL_DATABASE_PAYMENT:-bds360_payment_db}?createDatabaseIfNotExist=true&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC
+      - DB_USERNAME=root
+      - DB_PASSWORD=${MYSQL_ROOT_PASSWORD}
+      - RABBITMQ_HOST=rabbitmq
+      - IDENTITY_HOST=identity-service
     depends_on:
       mysql-db:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
 
+  api-gateway:
+    image: ${DOCKERHUB_USER:-zdat5624}/bds360-api-gateway:latest
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    container_name: bds360_gateway
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    depends_on:
+      - identity-service
+      - listing-service
+      - payment-service
+      - media-service
+      - notification-service
+      - statistic-service
+
 # ==========================================
-# KHAI BÁO VOLUMES DÙNG CHUNG
+# VOLUMES
 # ==========================================
 volumes:
   mysql_data:
-  gateway_cache:
-  identity_cache:
-  listing_cache:
-  payment_cache:
   rabbitmq_data:
