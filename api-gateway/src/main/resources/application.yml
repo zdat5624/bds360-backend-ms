@@ -51,3 +51,70 @@ spring:
             uri: http://statistic-service:5001
             predicates:
               - Path=/api/v1/statistics/**,/api/v1/*/statistics/**
+
+          # ==========================================
+          # SWAGGER / OPENAPI DOCS AGGREGATION
+          # ==========================================
+          - id: identity-service-docs
+            uri: http://identity-service:8081
+            predicates:
+              - Path=/api-docs/identity
+            filters:
+              - RewritePath=/api-docs/identity, /v3/api-docs
+
+          - id: listing-service-docs
+            uri: http://listing-service:8082
+            predicates:
+              - Path=/api-docs/listing
+            filters:
+              - RewritePath=/api-docs/listing, /v3/api-docs
+
+          - id: payment-service-docs
+            uri: http://payment-service:8083
+            predicates:
+              - Path=/api-docs/payment
+            filters:
+              - RewritePath=/api-docs/payment, /v3/api-docs
+
+          - id: media-service-docs
+            uri: http://media-service:3001
+            predicates:
+              - Path=/api-docs/media
+            filters:
+              - RewritePath=/api-docs/media, /v3/api-docs
+
+          - id: notification-service-docs
+            uri: http://notification-service:3002
+            predicates:
+              - Path=/api-docs/notification
+            filters:
+              - RewritePath=/api-docs/notification, /v3/api-docs
+
+          - id: statistic-service-docs
+            uri: http://statistic-service:5001
+            predicates:
+              - Path=/api-docs/statistic
+            filters:
+              - RewritePath=/api-docs/statistic, /v3/api-docs
+
+# ==========================================
+# CENTRALIZED SWAGGER UI
+# ==========================================
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    disable-swagger-default-url: true
+    urls-primary-name: Identity Service
+    urls:
+      - name: Identity Service
+        url: /api-docs/identity
+      - name: Listing Service
+        url: /api-docs/listing
+      - name: Payment Service
+        url: /api-docs/payment
+      - name: Media Service
+        url: /api-docs/media
+      - name: Notification Service
+        url: /api-docs/notification
+      - name: Statistic Service
+        url: /api-docs/statistic
